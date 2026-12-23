@@ -1,0 +1,144 @@
+import { NextResponse } from "next/server";
+import { GoogleGenAI } from "@google/genai";
+import { APP_CONFIG, SYSTEM_INSTRUCTION } from "@/config/app.config";
+import { checkRateLimit, getClientIdentifier } from "@/lib/rate-limit";
+import type { ChatRequestPayload, ChatRole } from "@/types/chat";
+
+export const runtime = "nodejs";
+export const maxDuration = 30;
+
+function isValidRole(role: unknown): role is ChatRole {
+  return role === "user" || role === "model";
+}
+
+function validateMessages(
+  payload: unknown
+): { ok: true; messages: Array<{ role: ChatRole; content: string }> } | { ok: false; error: string } {
+  if (!payload || typeof payload !== "object") {
+    return { ok: false, error: "รูปแบบข้อมูลคำขอไม่ถูกต้อง" };
+  }
+
+  const rawMessages = (payload as Partial<ChatRequestPayload>).messages;
+  if (!Array.isArray(rawMessages) || rawMessages.length === 0) {
+    return { ok: false, error: "กรุณาระบุข้อความคำถามอย่างน้อย 1 ข้อความ" };
+  }
+
+  const trimmed = rawMessages.slice(-APP_CONFIG.maxHistoryMessages);
+  const validated: Array<{ role: ChatRole; content: string }> = [];
+
+  for (const item of trimmed) {
+    if (!item || typeof item !== "object") {
+      return { ok: false, error: "พบรายการข้อความที่ไม่ถูกต้อง" };
+    }
+    const { role, content } = item as { role?: unknown; content?: unknown };
+    if (!isValidRole(role) || typeof content !== "string") {
+      return { ok: false, error: "ข้อมูลบทบาทหรือข้อความไม่ถูกต้อง" };
+    }
+    const clean = content.trim();
+    if (!clean) {
+      continue;
+    }
+    if (clean.length > APP_CONFIG.maxMessageLength) {
+      return {
+        ok: false,
+        error: `ข้อความยาวเกินกำหนด (สูงสุด ${APP_CONFIG.maxMessageLength} ตัวอักษร)`,
+      };
+    }
+    validated.push({ role, content: clean });
+  }
+
+  if (validated.length === 0 || validated[validated.length - 1]?.role !== "user") {
+    return { ok: false, error: "กรุณาพิมพ์คำถามก่อนส่ง" };
+  }
+
+  // Gemini expects the first turn in contents to be from the user.
+  const firstUserIdx = validated.findIndex((m) => m.role === "user");
+  const normalized = firstUserIdx > 0 ? validated.slice(firstUserIdx) : validated;
+
+  return { ok: true, messages: normalized };
+}
+
+export async function POST(request: Request) {
+  const clientId = getClientIdentifier(request);
+  const rate = checkRateLimit(clientId);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        error: `มีการส่งคำถามถี่เกินไป กรุณารอประมาณ ${rate.retryAfterSeconds} วินาทีแล้วลองใหม่อีกครั้ง`,
+      },
+      { status: 429 }
+    );
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    console.error("[chat] Missing GEMINI_API_KEY environment variable");
+    return NextResponse.json(
+      {
+        error:
+          "ระบบยังไม่ได้ตั้งค่า GEMINI_API_KEY บนเซิร์ฟเวอร์ กรุณาแจ้งผู้ดูแลระบบหรือกดปุ่มติดต่อฝ่าย IT",
+      },
+      { status: 503 }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "ไม่สามารถอ่านข้อมูลคำขอได้" }, { status: 400 });
+  }
+
+  const validation = validateMessages(body);
+  if (!validation.ok) {
+    return NextResponse.json({ error: validation.error }, { status: 400 });
+  }
+
+  const modelName = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const response = await ai.models.generateContent({
+      model: modelName,
+      contents: validation.messages.map((msg) => ({
+        role: msg.role,
+        parts: [{ text: msg.content }],
+      })),
+      config: {
+        systemInstruction: SYSTEM_INSTRUCTION,
+        temperature: 0.4,
+      },
+    });
+
+    const reply = response.text?.trim();
+    if (!reply) {
+      return NextResponse.json(
+        { error: "AI ไม่สามารถสร้างคำตอบได้ในขณะนี้ กรุณาลองถามใหม่อีกครั้ง" },
+        { status: 502 }
+      );
+    }
+
+    return NextResponse.json({ reply });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("[chat] Gemini API error:", message);
+
+    if (message.includes("429") || message.toLowerCase().includes("quota")) {
+      return NextResponse.json(
+        {
+          error:
+            "ขณะนี้มีผู้ใช้งานจำนวนมากหรือโควตา API เต็มชั่วคราว กรุณาลองใหม่ภายหลังหรือติดต่อฝ่าย IT",
+        },
+        { status: 429 }
+      );
+    }
+
+    return NextResponse.json(
+      {
+        error:
+          "เกิดข้อผิดพลาดในการเชื่อมต่อบริการ AI กรุณาลองใหม่อีกครั้ง หรือกดปุ่มติดต่อฝ่าย IT",
+      },
+      { status: 502 }
+    );
+  }
+}
