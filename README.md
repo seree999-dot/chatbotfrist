@@ -34,7 +34,7 @@
 3. ใส่ค่า `GEMINI_API_KEY` ของคุณใน `.env.local` (ขอรับได้ที่ Google AI Studio):
    ```env
    GEMINI_API_KEY=your_gemini_api_key_here
-   GEMINI_MODEL=gemini-2.5-flash
+   GEMINI_MODEL=gemini-3.5-flash-lite
    ```
 4. รันเซิร์ฟเวอร์สำหรับพัฒนา:
    ```bash
@@ -63,7 +63,7 @@ npm run build
 2. เข้าเว็บ [Vercel](https://vercel.com) → กด **Add New Project** → เชื่อมกับ Repo `seree999-dot/chatbotfrist`
 3. ตั้งค่า **Environment Variables** ใน Vercel:
    - `GEMINI_API_KEY` = API Key ของ Gemini
-   - `GEMINI_MODEL` = `gemini-2.5-flash` (หรือรุ่นที่ต้องการ)
+   - `GEMINI_MODEL` = `gemini-3.5-flash-lite` (หรือรุ่นที่ต้องการ)
 4. กด **Deploy**
 
 ## หมายเหตุด้านความปลอดภัย
