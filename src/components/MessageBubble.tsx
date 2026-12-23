@@ -3,7 +3,7 @@
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Bot, Check, Copy, ThumbsDown, ThumbsUp, User } from "lucide-react";
+import { Bot, Check, Copy, ExternalLink, ThumbsDown, ThumbsUp, User } from "lucide-react";
 import type { ChatMessage, FeedbackValue } from "@/types/chat";
 
 interface MessageBubbleProps {
@@ -154,6 +154,31 @@ export function MessageBubble({ message, onFeedback }: MessageBubbleProps) {
             </ReactMarkdown>
           </div>
         </div>
+
+        {!message.isError && message.sources && message.sources.length > 0 && (
+          <div className="mt-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900/70">
+            <p className="mb-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              ลิงก์อ้างอิงที่เกี่ยวข้อง
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {message.sources.map((source) => (
+                <a
+                  key={source.url}
+                  href={source.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-950 dark:text-blue-400 dark:hover:border-blue-700 dark:hover:bg-blue-950/40"
+                  title={source.url}
+                >
+                  <span className="max-w-[240px] truncate sm:max-w-[320px]">
+                    {source.title}
+                  </span>
+                  <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
 
         {!message.isError && (
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 px-1">

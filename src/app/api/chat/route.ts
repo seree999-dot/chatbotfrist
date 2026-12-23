@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { APP_CONFIG, SYSTEM_INSTRUCTION } from "@/config/app.config";
 import { checkRateLimit, getClientIdentifier } from "@/lib/rate-limit";
-import type { ChatRequestPayload, ChatRole } from "@/types/chat";
+import type { ChatRequestPayload, ChatRole, ChatSource } from "@/types/chat";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -58,6 +58,40 @@ function validateMessages(
   return { ok: true, messages: normalized };
 }
 
+function extractSources(
+  response: Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>>
+): ChatSource[] {
+  const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
+  if (!Array.isArray(chunks) || chunks.length === 0) {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const sources: ChatSource[] = [];
+
+  for (const chunk of chunks) {
+    const uri = chunk?.web?.uri?.trim();
+    if (!uri) continue;
+    if (!uri.startsWith("https://") && !uri.startsWith("http://")) continue;
+    if (seen.has(uri)) continue;
+
+    seen.add(uri);
+    let fallbackTitle = uri;
+    try {
+      fallbackTitle = new URL(uri).hostname.replace(/^www\./, "");
+    } catch {
+      // keep raw uri
+    }
+
+    const title = chunk?.web?.title?.trim() || fallbackTitle;
+    sources.push({ title, url: uri });
+
+    if (sources.length >= 6) break;
+  }
+
+  return sources;
+}
+
 export async function POST(request: Request) {
   const clientId = getClientIdentifier(request);
   const rate = checkRateLimit(clientId);
@@ -95,20 +129,37 @@ export async function POST(request: Request) {
   }
 
   const modelName = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+  const contents = validation.messages.map((msg) => ({
+    role: msg.role,
+    parts: [{ text: msg.content }],
+  }));
 
   try {
     const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model: modelName,
-      contents: validation.messages.map((msg) => ({
-        role: msg.role,
-        parts: [{ text: msg.content }],
-      })),
-      config: {
-        systemInstruction: SYSTEM_INSTRUCTION,
-        temperature: 0.4,
-      },
-    });
+    let response: Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>>;
+
+    try {
+      response = await ai.models.generateContent({
+        model: modelName,
+        contents,
+        config: {
+          systemInstruction: SYSTEM_INSTRUCTION,
+          temperature: 0.4,
+          tools: [{ googleSearch: {} }],
+        },
+      });
+    } catch (searchError) {
+      const searchMsg = searchError instanceof Error ? searchError.message : String(searchError);
+      console.warn("[chat] Google Search grounding failed, retrying without tool:", searchMsg);
+      response = await ai.models.generateContent({
+        model: modelName,
+        contents,
+        config: {
+          systemInstruction: SYSTEM_INSTRUCTION,
+          temperature: 0.4,
+        },
+      });
+    }
 
     const reply = response.text?.trim();
     if (!reply) {
@@ -118,7 +169,8 @@ export async function POST(request: Request) {
       );
     }
 
-    return NextResponse.json({ reply });
+    const sources = extractSources(response);
+    return NextResponse.json({ reply, sources });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error("[chat] Gemini API error:", message);

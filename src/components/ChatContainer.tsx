@@ -10,7 +10,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { APP_CONFIG } from "@/config/app.config";
-import type { ChatMessage, FeedbackValue } from "@/types/chat";
+import type { ChatMessage, ChatSource, FeedbackValue } from "@/types/chat";
 import { ContactItModal } from "./ContactItModal";
 import { MessageBubble } from "./MessageBubble";
 import { QuickPrompts } from "./QuickPrompts";
@@ -79,7 +79,11 @@ export function ChatContainer() {
         body: JSON.stringify({ messages: historyPayload }),
       });
 
-      const data = (await res.json()) as { reply?: string; error?: string };
+      const data = (await res.json()) as {
+        reply?: string;
+        sources?: ChatSource[];
+        error?: string;
+      };
 
       if (!res.ok || !data.reply) {
         const errorMessage: ChatMessage = {
@@ -99,6 +103,7 @@ export function ChatContainer() {
         id: createId(),
         role: "model",
         content: data.reply,
+        sources: Array.isArray(data.sources) ? data.sources : [],
         timestamp: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, botMessage]);

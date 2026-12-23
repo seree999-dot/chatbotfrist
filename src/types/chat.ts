@@ -2,11 +2,17 @@ export type ChatRole = "user" | "model";
 
 export type FeedbackValue = "up" | "down";
 
+export interface ChatSource {
+  title: string;
+  url: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: ChatRole;
   content: string;
   timestamp: string;
+  sources?: ChatSource[];
   feedback?: FeedbackValue;
   isError?: boolean;
 }
@@ -20,6 +26,7 @@ export interface ChatRequestPayload {
 
 export interface ChatResponsePayload {
   reply: string;
+  sources?: ChatSource[];
 }
 
 export interface ApiErrorPayload {
