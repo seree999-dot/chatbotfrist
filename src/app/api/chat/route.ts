@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { APP_CONFIG, SYSTEM_INSTRUCTION } from "@/config/app.config";
 import { checkRateLimit, getClientIdentifier } from "@/lib/rate-limit";
+import { buildFallbackSources } from "@/lib/reference-links";
 import type { ChatRequestPayload, ChatRole, ChatSource } from "@/types/chat";
 
 export const runtime = "nodejs";
@@ -169,7 +170,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const sources = extractSources(response);
+    const groundingSources = extractSources(response);
+    const latestUserQuestion =
+      [...validation.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+    const sources =
+      groundingSources.length > 0
+        ? groundingSources
+        : buildFallbackSources(latestUserQuestion, reply);
+
     return NextResponse.json({ reply, sources });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
