@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { APP_CONFIG, SYSTEM_INSTRUCTION } from "@/config/app.config";
+import { searchKnowledge } from "@/lib/knowledge-store";
 import { checkRateLimit, getClientIdentifier } from "@/lib/rate-limit";
 import { buildFallbackSources } from "@/lib/reference-links";
 import type { ChatRequestPayload, ChatRole, ChatSource } from "@/types/chat";
@@ -130,6 +131,23 @@ export async function POST(request: Request) {
   }
 
   const modelName = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+  const latestUserQuestion =
+    [...validation.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+
+  const orgKnowledge = await searchKnowledge(latestUserQuestion);
+  const systemInstruction = orgKnowledge.contextText
+    ? `${SYSTEM_INSTRUCTION}
+
+---
+ข้อมูลภายในองค์กร (เอกสารที่ฝ่าย IT อัปโหลดไว้ — ใช้เป็นแหล่งอ้างอิงหลักสำหรับคำถามที่เกี่ยวกับนโยบาย ระเบียบ ขั้นตอน หรือบริการเฉพาะขององค์กร):
+${orgKnowledge.contextText}
+---
+กติกาการใช้ข้อมูลภายในองค์กร:
+- หากคำถามเกี่ยวกับข้อมูลเฉพาะขององค์กร ให้ยึดข้อมูลจากเอกสารด้านบนเป็นหลัก และระบุชื่อเอกสารที่ใช้อ้างอิง
+- หากไม่พบคำตอบของเรื่องเฉพาะองค์กรในเอกสารด้านบน ห้ามคาดเดา ให้แจ้งตรง ๆ ว่าไม่พบในเอกสารองค์กรและแนะนำให้กดปุ่ม "ติดต่อฝ่าย IT"
+- หากเป็นคำถามด้านเทคโนโลยีสารสนเทศหรือคอมพิวเตอร์ทั่วไป สามารถใช้ความรู้ทั่วไปช่วยแก้ปัญหาได้ตามปกติ`
+    : SYSTEM_INSTRUCTION;
+
   const contents = validation.messages.map((msg) => ({
     role: msg.role,
     parts: [{ text: msg.content }],
@@ -144,7 +162,7 @@ export async function POST(request: Request) {
         model: modelName,
         contents,
         config: {
-          systemInstruction: SYSTEM_INSTRUCTION,
+          systemInstruction,
           temperature: 0.4,
           tools: [{ googleSearch: {} }],
         },
@@ -156,7 +174,7 @@ export async function POST(request: Request) {
         model: modelName,
         contents,
         config: {
-          systemInstruction: SYSTEM_INSTRUCTION,
+          systemInstruction,
           temperature: 0.4,
         },
       });
@@ -171,14 +189,16 @@ export async function POST(request: Request) {
     }
 
     const groundingSources = extractSources(response);
-    const latestUserQuestion =
-      [...validation.messages].reverse().find((m) => m.role === "user")?.content ?? "";
     const sources =
       groundingSources.length > 0
         ? groundingSources
         : buildFallbackSources(latestUserQuestion, reply);
 
-    return NextResponse.json({ reply, sources });
+    return NextResponse.json({
+      reply,
+      sources,
+      orgSources: orgKnowledge.matchedTitles,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error("[chat] Gemini API error:", message);

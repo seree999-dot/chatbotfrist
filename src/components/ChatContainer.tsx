@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Bot,
+  Database,
   Headset,
   Loader2,
   RotateCcw,
@@ -82,6 +84,7 @@ export function ChatContainer() {
       const data = (await res.json()) as {
         reply?: string;
         sources?: ChatSource[];
+        orgSources?: string[];
         error?: string;
       };
 
@@ -104,6 +107,7 @@ export function ChatContainer() {
         role: "model",
         content: data.reply,
         sources: Array.isArray(data.sources) ? data.sources : [],
+        orgSources: Array.isArray(data.orgSources) ? data.orgSources : [],
         timestamp: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, botMessage]);
@@ -208,6 +212,15 @@ export function ChatContainer() {
               <span className="hidden sm:inline">ติดต่อฝ่าย IT</span>
               <span className="sm:hidden">ติดต่อ IT</span>
             </button>
+
+            <Link
+              href="/admin"
+              aria-label="จัดการข้อมูลองค์กร (Admin)"
+              title="จัดการข้อมูลองค์กร (Admin)"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 active:scale-95 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+            >
+              <Database className="h-4.5 w-4.5" />
+            </Link>
 
             <ThemeToggle />
           </div>

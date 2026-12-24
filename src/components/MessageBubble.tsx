@@ -3,7 +3,7 @@
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Bot, Check, Copy, ExternalLink, ThumbsDown, ThumbsUp, User } from "lucide-react";
+import { Bot, Check, Copy, ExternalLink, FileText, ThumbsDown, ThumbsUp, User } from "lucide-react";
 import type { ChatMessage, FeedbackValue } from "@/types/chat";
 
 interface MessageBubbleProps {
@@ -154,6 +154,25 @@ export function MessageBubble({ message, onFeedback }: MessageBubbleProps) {
             </ReactMarkdown>
           </div>
         </div>
+
+        {!message.isError && message.orgSources && message.orgSources.length > 0 && (
+          <div className="mt-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3 py-2 dark:border-emerald-900/60 dark:bg-emerald-950/25">
+            <p className="mb-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+              อ้างอิงเอกสารภายในองค์กร
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {message.orgSources.map((title) => (
+                <span
+                  key={title}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-slate-950 dark:text-emerald-300"
+                >
+                  <FileText className="h-3 w-3 shrink-0" />
+                  <span className="max-w-[240px] truncate">{title}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
 
         {!message.isError && message.sources && message.sources.length > 0 && (
           <div className="mt-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900/70">

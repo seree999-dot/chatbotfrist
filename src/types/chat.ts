@@ -13,6 +13,7 @@ export interface ChatMessage {
   content: string;
   timestamp: string;
   sources?: ChatSource[];
+  orgSources?: string[];
   feedback?: FeedbackValue;
   isError?: boolean;
 }
@@ -27,6 +28,7 @@ export interface ChatRequestPayload {
 export interface ChatResponsePayload {
   reply: string;
   sources?: ChatSource[];
+  orgSources?: string[];
 }
 
 export interface ApiErrorPayload {
