@@ -1,22 +1,25 @@
 import { NextResponse } from "next/server";
 import {
   createSessionToken,
+  getAdminAuthStatus,
   getClearSessionCookieConfig,
   getSessionCookieConfig,
   isAdminAuthenticated,
-  isAdminConfigured,
   verifyAdminPassword,
 } from "@/lib/admin-auth";
-import { isKnowledgeStoreConfigured } from "@/lib/knowledge-store";
 import { checkRateLimit, getClientIdentifier } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
 export async function GET() {
-  const configured = isAdminConfigured();
-  const kvConfigured = await isKnowledgeStoreConfigured();
-  const authenticated = configured ? await isAdminAuthenticated() : false;
-  return NextResponse.json({ configured, kvConfigured, authenticated });
+  const status = await getAdminAuthStatus();
+  const authenticated = status.configured ? await isAdminAuthenticated() : false;
+  return NextResponse.json({
+    configured: status.configured,
+    needsSetup: status.needsSetup,
+    kvConfigured: status.kvConfigured,
+    authenticated,
+  });
 }
 
 export async function POST(request: Request) {
@@ -29,9 +32,16 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!isAdminConfigured()) {
+  const status = await getAdminAuthStatus();
+  if (status.needsSetup) {
     return NextResponse.json(
-      { error: "ยังไม่ได้ตั้งค่า Secret ชื่อ ADMIN_PASSWORD บน Cloudflare Worker" },
+      { error: "กรุณาตั้งค่ารหัสผ่านผู้ดูแลระบบครั้งแรกก่อน" },
+      { status: 409 }
+    );
+  }
+  if (!status.configured) {
+    return NextResponse.json(
+      { error: "ยังไม่ได้เชื่อมต่อ KV หรือ ADMIN_PASSWORD บน Cloudflare Worker" },
       { status: 503 }
     );
   }

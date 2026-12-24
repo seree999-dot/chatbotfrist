@@ -40,10 +40,12 @@ function formatDate(iso: string): string {
 export function AdminConsole() {
   const [loading, setLoading] = useState(true);
   const [configured, setConfigured] = useState(true);
+  const [needsSetup, setNeedsSetup] = useState(false);
   const [kvConfigured, setKvConfigured] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
 
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [loginLoading, setLoginLoading] = useState(false);
 
   const [documents, setDocuments] = useState<KnowledgeDocumentMeta[]>([]);
@@ -94,10 +96,12 @@ export function AdminConsole() {
         const res = await fetch("/api/admin/login");
         const data = (await res.json()) as {
           configured?: boolean;
+          needsSetup?: boolean;
           kvConfigured?: boolean;
           authenticated?: boolean;
         };
         setConfigured(Boolean(data.configured));
+        setNeedsSetup(Boolean(data.needsSetup));
         setKvConfigured(Boolean(data.kvConfigured));
         setAuthenticated(Boolean(data.authenticated));
         if (data.authenticated) {
@@ -111,6 +115,43 @@ export function AdminConsole() {
     };
     void init();
   }, []);
+
+  const handleInitialSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (password.trim().length < 6) {
+      setError("รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร");
+      return;
+    }
+    if (password.trim() !== confirmPassword.trim()) {
+      setError("รหัสผ่านและยืนยันรหัสผ่านไม่ตรงกัน");
+      return;
+    }
+    setLoginLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password, confirmPassword }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok) {
+        setError(data.error || "ตั้งค่ารหัสผ่านไม่สำเร็จ");
+        return;
+      }
+      setPassword("");
+      setConfirmPassword("");
+      setNeedsSetup(false);
+      setConfigured(true);
+      setAuthenticated(true);
+      await fetchDocuments();
+      flashSuccess("ตั้งค่ารหัสผ่านผู้ดูแลระบบเรียบร้อยแล้ว");
+    } catch {
+      setError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+    } finally {
+      setLoginLoading(false);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -306,6 +347,75 @@ export function AdminConsole() {
           <div className="flex items-center justify-center py-20 text-slate-500">
             <Loader2 className="mr-2 h-5 w-5 animate-spin" />
             <span>กำลังโหลด...</span>
+          </div>
+        ) : !authenticated && needsSetup ? (
+          <div className="mx-auto mt-8 max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-400">
+              <Lock className="h-6 w-6" />
+            </div>
+            <h2 className="mb-1 text-lg font-semibold text-slate-900 dark:text-white">
+              ตั้งค่ารหัสผ่านผู้ดูแลระบบครั้งแรก
+            </h2>
+            <p className="mb-5 text-sm text-slate-500 dark:text-slate-400">
+              ระบบยังไม่เคยตั้งค่ารหัสผ่านผู้ดูแล กรุณากำหนดรหัสผ่านใหม่ (อย่างน้อย 6 ตัวอักษร) รหัสผ่านจะถูกเข้ารหัสแบบ PBKDF2-SHA256 และบันทึกไว้ใน Cloudflare KV
+            </p>
+
+            {error && (
+              <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={(e) => void handleInitialSetup(e)} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="setup-password"
+                  className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
+                  รหัสผ่านผู้ดูแลใหม่ (อย่างน้อย 6 ตัวอักษร)
+                </label>
+                <input
+                  id="setup-password"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={loginLoading}
+                  placeholder="กรอกรหัสผ่านใหม่..."
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="setup-confirm-password"
+                  className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
+                  ยืนยันรหัสผ่านอีกครั้ง
+                </label>
+                <input
+                  id="setup-confirm-password"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  disabled={loginLoading}
+                  placeholder="กรอกรหัสผ่านซ้ำอีกครั้ง..."
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={loginLoading || password.trim().length < 6 || !confirmPassword.trim()}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-medium text-white transition hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {loginLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>บันทึกรหัสผ่านและเข้าสู่ระบบ</span>
+              </button>
+            </form>
           </div>
         ) : !authenticated ? (
           <div className="mx-auto mt-8 max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
